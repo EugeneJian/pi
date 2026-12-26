@@ -631,6 +631,8 @@ export interface AssistantMessage {
 	stopReason: StopReason;
 	deferred?: DeferredHandle;
 	errorMessage?: string;
+	/** A failed response can veto automatic retries, including overflow recovery. If absent, usual heuristics apply. */
+	retryable?: false;
 	rawStopReason?: string;
 	/**
 	 * Provider indication of whether the model explicitly ended its turn.

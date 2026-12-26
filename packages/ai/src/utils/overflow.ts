@@ -180,6 +180,11 @@ export function isContextOverflow(message: AssistantMessage, contextWindow?: num
 	return false;
 }
 
+/** An overflow can still be diagnosed when the provider forbids compacting and retrying the turn. */
+export function isRecoverableOverflow(message: AssistantMessage, contextWindow?: number): boolean {
+	return message.retryable !== false && isContextOverflow(message, contextWindow);
+}
+
 /**
  * Check whether a length stop ended below the caller or model's intended output limit.
  * Such responses may be caused by context pressure or provider-side truncation, so callers
