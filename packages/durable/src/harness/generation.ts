@@ -11,7 +11,7 @@ import type {
 	SimpleStreamOptions,
 	ToolCall,
 } from "@earendil-works/pi-ai";
-import { isContextOverflow } from "@earendil-works/pi-ai/utils/overflow";
+import { isRecoverableOverflow } from "@earendil-works/pi-ai/utils/overflow";
 import { isRetryableAssistantError, retryDelayMs } from "@earendil-works/pi-ai/utils/retry";
 import { getCurrentTools } from "@earendil-works/pi-ai/utils/transcript";
 import { AssistantEntry, ResetEntry, SystemEntry, UserEntry } from "../entries.ts";
@@ -881,7 +881,7 @@ async function classify(
 	}
 	// The retry and compaction policies govern the next attempt, so they are read now rather than pinned at preparation.
 	const settings = runtime.settings;
-	const overflow = message.stopReason === "error" && isContextOverflow(message);
+	const overflow = message.stopReason === "error" && isRecoverableOverflow(message);
 	const compaction =
 		overflow && compacted === undefined
 			? compactionPolicy(settings, ref, (await runtime.agent(context)).compaction)

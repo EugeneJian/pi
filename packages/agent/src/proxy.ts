@@ -40,6 +40,7 @@ export type ProxyAssistantMessageEvent =
 			type: "error";
 			reason: Extract<StopReason, "aborted" | "error">;
 			errorMessage?: string;
+			retryable?: AssistantMessage["retryable"];
 			usage: AssistantMessage["usage"];
 			providerThinkingLevel?: string;
 	  };
@@ -383,6 +384,7 @@ function processProxyEvent(
 		case "error":
 			partial.stopReason = proxyEvent.reason;
 			partial.errorMessage = proxyEvent.errorMessage;
+			if (proxyEvent.retryable !== undefined) partial.retryable = proxyEvent.retryable;
 			partial.usage = proxyEvent.usage;
 			if (proxyEvent.providerThinkingLevel !== undefined) {
 				partial.providerThinkingLevel = proxyEvent.providerThinkingLevel;

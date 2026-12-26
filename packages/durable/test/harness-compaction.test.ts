@@ -1298,6 +1298,18 @@ describe("overflow compaction", () => {
 		await chat.harness.close(context);
 	});
 
+	it("neither compacts nor retries an overflow when the provider forbids retrying", async () => {
+		const chat = await open({ policy: ENABLED });
+		await history(chat);
+		const detail = `overloaded: ${OVERFLOW}`;
+		chat.faux.agent.push({ ...failure(detail), retryable: false });
+		const input = await chat.root.submit({ type: "input", content: text("u4", 100) }, context);
+		expect(await input.wait(context)).toMatchObject({ status: "unanswered", reason: "model_error", detail });
+		expect(chat.faux.agentRequests).toHaveLength(4);
+		expect(chat.faux.summaryRequests).toHaveLength(0);
+		await chat.harness.close(context);
+	});
+
 	it("fails without compacting when compaction is disabled, even for a retryable-looking overflow", async () => {
 		const chat = await open();
 		await history(chat);

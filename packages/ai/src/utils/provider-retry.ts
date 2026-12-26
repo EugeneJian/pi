@@ -13,7 +13,7 @@ interface ProviderRetryOptions {
 	 * Called for each attempt that failed with an HTTP status, before the retry decision. SDKs reject non-2xx
 	 * responses, so this is the only place their status and headers reach the caller's `onResponse`.
 	 */
-	onErrorResponse?: (response: ProviderResponse) => void | Promise<void>;
+	onErrorResponse?: (response: ProviderResponse, suppressAssistantRetry: boolean) => void | Promise<void>;
 }
 
 interface ProviderError extends Error {
@@ -29,19 +29,17 @@ function isProviderError(error: unknown): error is ProviderError {
 	);
 }
 
-/** Mirrors the pinned OpenAI/Anthropic SDK retry policy; review when either SDK is upgraded. */
-function isRetryableProviderError(error: ProviderError): boolean {
-	const shouldRetry = error.headers?.get("x-should-retry");
+/** Only an explicit directive supersedes the SDK's status policy. */
+export function providerRetryDirective(headers: Headers | undefined): boolean | undefined {
+	const shouldRetry = headers?.get("x-should-retry");
 	if (shouldRetry === "true") return true;
 	if (shouldRetry === "false") return false;
+	return undefined;
+}
 
-	if (error.status === undefined) return true;
-	return (
-		error.status === 408 ||
-		error.status === 409 ||
-		error.status === 429 ||
-		(typeof error.status === "number" && error.status >= 500)
-	);
+/** Mirrors the pinned OpenAI/Anthropic SDK retry policy; review when either SDK is upgraded. */
+function isRetryableStatus(status: number | undefined): boolean {
+	return status === undefined || status === 408 || status === 409 || status === 429 || status >= 500;
 }
 
 function validateServerRetryDelayMs(
@@ -125,11 +123,15 @@ export async function retryProviderRequest<T>(
 			return await request();
 		} catch (error) {
 			if (options.signal?.aborted) throw createAbortError();
-			if (isProviderError(error) && error.status !== undefined) {
+			if (!isProviderError(error)) throw error;
+			const directive = providerRetryDirective(error.headers);
+			if (error.status !== undefined) {
 				const headers = error.headers ? headersToRecord(error.headers) : {};
-				await options.onErrorResponse?.({ status: error.status, headers });
+				// Explicit permission belongs to one retry loop. With no provider budget the assistant keeps its policy.
+				const suppressAssistantRetry = directive === false || (directive === true && maxRetries > 0);
+				await options.onErrorResponse?.({ status: error.status, headers }, suppressAssistantRetry);
 			}
-			if (retriesRemaining <= 0 || !isProviderError(error) || !isRetryableProviderError(error)) throw error;
+			if (retriesRemaining <= 0 || !(directive ?? isRetryableStatus(error.status))) throw error;
 			if (error.status !== undefined && options.noRetryStatuses?.includes(error.status)) throw error;
 
 			const retryIndex = maxRetries - retriesRemaining;

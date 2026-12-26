@@ -57,6 +57,7 @@ describe("AgentSession retry", () => {
 
 	async function createSession(options?: {
 		failCount?: number;
+		failure?: Partial<AssistantMessage>;
 		maxRetries?: number;
 		maxAgentDelayMs?: number;
 		delayAssistantMessageEndMs?: number;
@@ -77,8 +78,10 @@ describe("AgentSession retry", () => {
 				queueMicrotask(() => {
 					if (callCount <= failCount) {
 						const msg = createAssistantMessage("", {
+							model: model.id,
 							stopReason: "error",
 							errorMessage: "overloaded_error",
+							...options?.failure,
 						});
 						stream.push({ type: "start", partial: msg });
 						stream.push({ type: "error", reason: "error", error: msg });
@@ -135,6 +138,30 @@ describe("AgentSession retry", () => {
 		expect(created.getCallCount()).toBe(2);
 		expect(events).toEqual(["start:1", "end:success=true"]);
 		expect(created.session.isRetrying).toBe(false);
+	});
+
+	it.each(["overloaded_error", "request_too_large"])("respects a provider retry veto for %s", async (errorMessage) => {
+		const created = await createSession({ failure: { errorMessage, retryable: false } });
+		const { sessionManager, settingsManager, agent } = created.session;
+		// Give overflow recovery a previous turn it could compact.
+		settingsManager.applyOverrides({ compaction: { keepRecentTokens: 1 } });
+		sessionManager.appendMessage({ role: "user", content: "Earlier request", timestamp: Date.now() });
+		sessionManager.appendMessage(createAssistantMessage("Earlier response"));
+		agent.state.messages = sessionManager.buildSessionContext().messages;
+
+		const willRetry: boolean[] = [];
+		const recovery: string[] = [];
+		created.session.subscribe((event) => {
+			if (event.type === "agent_end") willRetry.push(event.willRetry);
+			if (event.type === "auto_retry_start" || event.type === "compaction_start") recovery.push(event.type);
+			if (event.type === "compaction_start") created.session.abortCompaction();
+		});
+
+		await created.session.prompt("Test");
+
+		expect(willRetry).toEqual([false]);
+		expect(recovery).toEqual([]);
+		expect(created.getCallCount()).toBe(1);
 	});
 
 	it("exhausts max retries and emits failure", async () => {

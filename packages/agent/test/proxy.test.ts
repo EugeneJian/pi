@@ -30,6 +30,25 @@ afterEach(() => {
 });
 
 describe("streamProxy", () => {
+	it.each([false, undefined] as const)("preserves retryable=%s on a proxy error", async (retryable) => {
+		const event: ProxyAssistantMessageEvent = {
+			type: "error",
+			reason: "error",
+			errorMessage: "503 Service unavailable",
+			retryable,
+			usage,
+		};
+		vi.stubGlobal("fetch", async () => new Response(`data: ${JSON.stringify(event)}\n\n`));
+		const result = await streamProxy(model, normalizeContext({ messages: [] }), {
+			authToken: "test-token",
+			proxyUrl: "https://proxy.example.com",
+		}).result();
+
+		expect(result.errorMessage).toBe(event.errorMessage);
+		if (retryable === undefined) expect(result).not.toHaveProperty("retryable");
+		else expect(result.retryable).toBe(retryable);
+	});
+
 	it("preserves tool-call metadata received only on toolcall_end", async () => {
 		const proxyEvents: ProxyAssistantMessageEvent[] = [
 			{ type: "start" },
